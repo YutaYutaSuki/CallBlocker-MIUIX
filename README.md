@@ -89,7 +89,7 @@
 
 归属地数据来自 [xluohome/phonedata](https://github.com/xluohome/phonedata)（数据更新于 2023-02），新号段可能无法识别，携号转网号码按原号段判断。
 
-本项目以 **GPL-3.0** 发布。
+本项目以 **MIT license** 发布。
 
 ---
 
