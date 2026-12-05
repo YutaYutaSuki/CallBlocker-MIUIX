@@ -1,0 +1,74 @@
+name: Build Release APK 
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip source
+        id: src
+        run: |
+          mkdir _src
+          unzip -q CallBlocker.zip -d _src
+          SETTINGS=$(find _src -name settings.gradle.kts -not -path '*/__MACOSX/*' | head -n 1)
+          test -n "$SETTINGS" || { echo "settings.gradle.kts not found"; exit 1; }
+          DIR=$(dirname "$SETTINGS")
+          VERSION=$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' "$DIR/app/build.gradle.kts")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "name=CallBlocker-$VERSION-optimized" >> "$GITHUB_OUTPUT"
+
+      - name: Enable APK optimizations
+        working-directory: ${{ steps.src.outputs.dir }}
+        run: |
+          cat >> app/build.gradle.kts <<'EOT'
+
+          android {
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = true
+                      isShrinkResources = true
+                      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "ci-rules.pro")
+                      signingConfig = signingConfigs.getByName("debug")
+                      ndk { abiFilters += "arm64-v8a" }
+                      vcsInfo { include = false }
+                  }
+              }
+              androidResources { localeFilters += "zh" }
+              dependenciesInfo {
+                  includeInApk = false
+                  includeInBundle = false
+              }
+              packaging {
+                  resources {
+                      excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
+                  }
+              }
+          }
+          EOT
+          echo "-repackageclasses" > app/ci-rules.pro
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.9.3
+
+      - name: Build optimized APK
+        working-directory: ${{ steps.src.outputs.dir }}
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Rename APK
+        run: cp "${{ steps.src.outputs.dir }}/app/build/outputs/apk/release/app-release.apk" "${{ steps.src.outputs.name }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.src.outputs.name }}
+          path: ${{ steps.src.outputs.name }}.apk
+          if-no-files-found: error
